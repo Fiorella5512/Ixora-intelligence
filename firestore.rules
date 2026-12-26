@@ -1,0 +1,161 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isShortStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || (val[0] is string && val[0].size() <= 120));
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'interests', 'priorityModules', 'jurisdictions', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'bioSummary', 'voiceSample', 'interests', 'priorityModules', 'jurisdictions', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() <= 120
+        && (!('role' in data) || (data.role is string && data.role.size() <= 140))
+        && (!('bioSummary' in data) || (data.bioSummary is string && data.bioSummary.size() <= 4000))
+        && (!('voiceSample' in data) || (data.voiceSample is string && data.voiceSample.size() <= 4000))
+        && isShortStringList(data.interests, 20)
+        && isShortStringList(data.priorityModules, 7)
+        && isShortStringList(data.jurisdictions, 12);
+    }
+
+    // Validation Blueprint: SavedInsight
+    function isValidSavedInsight(data) {
+      return data.keys().hasAll(['ownerId', 'module', 'title', 'summary', 'feedback', 'tags', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'module', 'title', 'summary', 'jurisdiction', 'sourceUrl', 'sourceTitle', 'feedback', 'tags', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.module in ['research', 'social', 'opportunity', 'business', 'legal', 'fio', 'content']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.summary is string && data.summary.size() <= 12000
+        && (!('jurisdiction' in data) || (data.jurisdiction is string && data.jurisdiction.size() <= 120))
+        && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 600))
+        && (!('sourceTitle' in data) || (data.sourceTitle is string && data.sourceTitle.size() <= 240))
+        && data.feedback in ['none', 'helpful', 'not_relevant']
+        && isShortStringList(data.tags, 10);
+    }
+
+    // Validation Blueprint: TrackedOpportunity
+    function isValidOpportunity(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'organisation', 'category', 'location', 'workMode', 'stage', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'organisation', 'category', 'location', 'workMode', 'eligibility', 'deadline', 'applicationLink', 'source', 'dateVerified', 'stage', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.organisation is string && data.organisation.size() >= 1 && data.organisation.size() <= 200
+        && data.category in ['Job', 'Internship', 'Scholarship', 'Fellowship', 'Graduate Programme', 'Competition', 'Professional Development', 'Business Opportunity']
+        && data.location is string && data.location.size() <= 140
+        && data.workMode in ['Remote', 'Hybrid', 'Onsite', 'Not specified']
+        && (!('eligibility' in data) || (data.eligibility is string && data.eligibility.size() <= 1200))
+        && (!('deadline' in data) || (data.deadline is string && data.deadline.size() <= 120))
+        && (!('applicationLink' in data) || (data.applicationLink is string && data.applicationLink.size() <= 600))
+        && (!('source' in data) || (data.source is string && data.source.size() <= 240))
+        && (!('dateVerified' in data) || (data.dateVerified is string && data.dateVerified.size() <= 80))
+        && data.stage in ['Saved', 'Drafting', 'Applied', 'Interview', 'Offer', 'Archived']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 4000));
+    }
+
+    // Validation Blueprint: ContentDraft
+    function isValidContentDraft(data) {
+      return data.keys().hasAll(['ownerId', 'kind', 'title', 'body', 'platform', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'kind', 'title', 'rawIdea', 'body', 'platform', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.kind in ['post', 'thread', 'brief', 'carousel']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && (!('rawIdea' in data) || (data.rawIdea is string && data.rawIdea.size() <= 4000))
+        && data.body is string && data.body.size() <= 16000
+        && data.platform is string && data.platform.size() <= 80;
+    }
+
+    // PII-isolated user preferences (strictly owner only)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(userId) && userId == request.auth.uid
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(userId) && userId == request.auth.uid
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'bioSummary', 'voiceSample', 'interests', 'priorityModules', 'jurisdictions', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
+    }
+
+    // Saved insights owned strictly by ownerId
+    match /savedInsights/{insightId} {
+      allow get: if isSignedIn() && isValidId(insightId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(insightId)
+        && isValidSavedInsight(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(insightId)
+        && isValidSavedInsight(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['feedback', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(insightId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Tracked opportunities owned strictly by ownerId
+    match /opportunities/{opportunityId} {
+      allow get: if isSignedIn() && isValidId(opportunityId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(opportunityId)
+        && isValidOpportunity(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(opportunityId)
+        && isValidOpportunity(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'notes', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(opportunityId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Content drafts owned strictly by ownerId
+    match /contentDrafts/{draftId} {
+      allow get: if isSignedIn() && isValidId(draftId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(draftId)
+        && isValidContentDraft(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(draftId)
+        && isValidContentDraft(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'rawIdea', 'body', 'platform', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(draftId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

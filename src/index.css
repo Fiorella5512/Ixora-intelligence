@@ -1,0 +1,125 @@
+@import "tailwindcss";
+
+:root {
+  /* IXORA palette from user brief: deep navy, muted gold, cream & white, soft grey */
+  --bg: #FAF8F3;          /* Warm cream canvas */
+  --surface: #FFFFFF;     /* Crisp white card & panel surface */
+  --surface-alt: #F0F2F5; /* Soft grey secondary background */
+  --navy: #0D1B2A;        /* Primary deep navy brand colour */
+  --navy-hover: #162B42;  /* Deep navy hover state */
+  --gold: #7D5E21;        /* Muted antique gold for text/links on light grounds (5.4:1 on cream, 5.7:1 on white) */
+  --gold-rule: #B8944A;   /* Muted gold active marker */
+  --gold-soft: #F3EDE0;   /* Soft cream-gold tinted surface */
+  --gold-on-dark: #D4B06A;/* Luminous muted gold on deep navy (8.4:1 on #0D1B2A) */
+  --text: #111827;        /* Primary dark ink (16.8:1 on cream, 17.7:1 on white) */
+  --text-muted: #475569;  /* Secondary slate (7.2:1 on cream, 7.6:1 on white) */
+  --text-on-dark: #FAF8F3;/* Cream text on navy (16.4:1 on #0D1B2A) */
+  --text-muted-on-dark: #B5C1CF; /* Muted light slate on navy (9.3:1 on #0D1B2A) */
+  --line: #D5D9DF;        /* Subtle structural border for tables, forms, ledgers */
+  --line-subtle: #E5E7EB; /* Hairline row divider */
+  --success: #0E5A47;     /* Deep pine-teal (7.7:1 on cream, 8.1:1 on white) */
+  --success-bg: #E6F2EE;
+  --danger: #9B1C2C;      /* Deep crimson (7.1:1 on cream, 7.5:1 on white) */
+  --danger-bg: #FBEAED;
+
+  /* Single font family capped at Regular (400) and Medium (500) — size carries hierarchy */
+  --font-display: "Onest", system-ui, -apple-system, sans-serif;
+  --font-body: "Onest", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-weight: 400;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--bg);
+    color: var(--text);
+    font-size: 15.5px;
+    line-height: 1.55;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    color: var(--navy);
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  strong, b {
+    font-weight: 500;
+  }
+
+  ::selection {
+    background-color: var(--navy);
+    color: var(--text-on-dark);
+  }
+
+  button, a, select, input[type="checkbox"], input[type="radio"] {
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+  font-weight: 500;
+}
+
+.font-body {
+  font-family: var(--font-body);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Creative editorial ink-slab highlight for a single key phrase */
+.ixora-ink-slab {
+  background-color: var(--navy);
+  color: var(--text-on-dark);
+  padding: 0.03em 0.22em 0.07em;
+  display: inline-block;
+  line-height: 1.08;
+}
+
+/* Tactile button icon nudge (no hover shadows) */
+.ixora-btn-arrow {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.group:hover .ixora-btn-arrow {
+  transform: translateX(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

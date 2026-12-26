@@ -1,0 +1,6 @@
+{
+  "name": "IXORA",
+  "description": "Global AI-powered intelligence platform for cross-domain research, social visibility, and opportunity discovery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

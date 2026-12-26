@@ -1,0 +1,98 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user intelligence preferences, interests, jurisdictions, and writing voice settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 140 },
+        "bioSummary": { "type": "string", "maxLength": 4000 },
+        "voiceSample": { "type": "string", "maxLength": 4000 },
+        "interests": { "type": "array" },
+        "priorityModules": { "type": "array" },
+        "jurisdictions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "interests", "priorityModules", "jurisdictions", "createdAt", "updatedAt"]
+    },
+    "SavedInsight": {
+      "title": "SavedInsight",
+      "description": "Saved intelligence briefs, cross-domain research dossiers, vocabulary sets, legal updates, or social trends.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "module": { "type": "string", "enum": ["research", "social", "opportunity", "business", "legal", "fio", "content"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "summary": { "type": "string", "maxLength": 12000 },
+        "jurisdiction": { "type": "string", "maxLength": 120 },
+        "sourceUrl": { "type": "string", "maxLength": 600 },
+        "sourceTitle": { "type": "string", "maxLength": 240 },
+        "feedback": { "type": "string", "enum": ["none", "helpful", "not_relevant"] },
+        "tags": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "module", "title", "summary", "feedback", "tags", "createdAt", "updatedAt"]
+    },
+    "TrackedOpportunity": {
+      "title": "TrackedOpportunity",
+      "description": "Opportunities tracked in the user's personal application pipeline.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "organisation": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "enum": ["Job", "Internship", "Scholarship", "Fellowship", "Graduate Programme", "Competition", "Professional Development", "Business Opportunity"] },
+        "location": { "type": "string", "maxLength": 140 },
+        "workMode": { "type": "string", "enum": ["Remote", "Hybrid", "Onsite", "Not specified"] },
+        "eligibility": { "type": "string", "maxLength": 1200 },
+        "deadline": { "type": "string", "maxLength": 120 },
+        "applicationLink": { "type": "string", "maxLength": 600 },
+        "source": { "type": "string", "maxLength": 240 },
+        "dateVerified": { "type": "string", "maxLength": 80 },
+        "stage": { "type": "string", "enum": ["Saved", "Drafting", "Applied", "Interview", "Offer", "Archived"] },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "organisation", "category", "location", "workMode", "stage", "createdAt", "updatedAt"]
+    },
+    "ContentDraft": {
+      "title": "ContentDraft",
+      "description": "Saved Content Studio drafts and carousel storyboards.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["post", "thread", "brief", "carousel"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "rawIdea": { "type": "string", "maxLength": 4000 },
+        "body": { "type": "string", "maxLength": 16000 },
+        "platform": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "kind", "title", "body", "platform", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User intelligence profile and personalization settings owned strictly by userId."
+    },
+    "/savedInsights/{insightId}": {
+      "schema": { "$ref": "#/entities/SavedInsight" },
+      "description": "User-saved insights, briefs, and research feedback across IXORA modules."
+    },
+    "/opportunities/{opportunityId}": {
+      "schema": { "$ref": "#/entities/TrackedOpportunity" },
+      "description": "User's tracked opportunities and application tracker pipeline."
+    },
+    "/contentDrafts/{draftId}": {
+      "schema": { "$ref": "#/entities/ContentDraft" },
+      "description": "User-saved Content Studio drafts and carousel storyboards."
+    }
+  }
+}
