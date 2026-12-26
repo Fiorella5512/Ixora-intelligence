@@ -106,13 +106,24 @@ export async function runGroundedJson<T>(options: {
   jurisdiction?: string;
 }): Promise<{ data: T; sources: ProviderSource[]; dataProvider: string }> {
   const ai = getAiClient();
-  const grounded = await ai.interactions.create({
-    model: 'gemini-helium',
-    input: `${options.prompt}\n\nReturn ONLY a single valid JSON object matching the requested fields. Do not fabricate URLs, dates, deadlines, prices, or legal citations. If a detail is not confirmed by retrieved sources, write "Not verified — check source".`,
-    system_instruction: options.systemInstruction,
-    tools: [{ type: 'google_search' }],
-    store: false,
-  });
+  let grounded;
+  try {
+    grounded = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: `${options.prompt}\n\nReturn ONLY a single valid JSON object matching the requested fields. Do not fabricate URLs, dates, deadlines, prices, or legal citations. If a detail is not confirmed by retrieved sources, write "Not verified — check source".`,
+      system_instruction: options.systemInstruction,
+      tools: [{ type: 'google_search' }],
+      store: false,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+      throw new Error(
+        'GROUNDING_QUOTA_429: Live web search grounding quota has been reached for the current server API key. Please wait briefly or switch to a billing-enabled API key in Settings > Secrets.'
+      );
+    }
+    throw err;
+  }
 
   const sources = extractGroundedSources(grounded, options.jurisdiction);
   const rawText = grounded.output_text ?? '';
@@ -138,4 +149,29 @@ export async function runGroundedJson<T>(options: {
     throw new Error('Could not structure the research output. Please refine your query and try again.');
   }
   return { data: parsed, sources, dataProvider: 'Google Gemini / Google Search' };
+}
+
+export async function runConceptualJson<T>(options: {
+  prompt: string;
+  systemInstruction: string;
+  schema: Record<string, unknown>;
+}): Promise<{ data: T; sources: ProviderSource[]; dataProvider: string }> {
+  const ai = getAiClient();
+  const interaction = await ai.interactions.create({
+    model: 'gemini-3.5-flash-lite',
+    input: options.prompt,
+    system_instruction: options.systemInstruction,
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: options.schema,
+    },
+    store: false,
+  });
+
+  const parsed = parseJsonFromText<T>(interaction.output_text ?? '');
+  if (!parsed) {
+    throw new Error('Could not structure the conceptual analysis. Please try again.');
+  }
+  return { data: parsed, sources: [], dataProvider: 'Google Gemini (conceptual mode, no live web search)' };
 }

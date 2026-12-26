@@ -7,9 +7,14 @@ import {
   getAiClient,
   getGeminiStatus,
   parseJsonFromText,
+  runConceptualJson,
   runGroundedJson as runGeminiGroundedJson,
 } from './server/services/geminiProvider.js';
-import { getMindcaseStatus } from './server/services/mindcaseProvider.js';
+import {
+  getMindcaseStatus,
+  probeMindcaseAgents,
+  searchMindcase,
+} from './server/services/mindcaseProvider.js';
 import type { ProviderSource } from './server/services/types.js';
 
 const app = express();
@@ -85,14 +90,56 @@ async function runGroundedJson<T>(options: {
   return { data: result.data, sources: result.sources };
 }
 
-function formatError(err: unknown): { status: number; message: string } {
+function formatError(err: unknown): { status: number; message: string; code?: string } {
   const msg = err instanceof Error ? err.message : String(err);
-  if (msg.includes('GEMINI_API_KEY')) return { status: 503, message: msg };
+  if (msg.includes('GEMINI_API_KEY')) return { status: 503, message: msg, code: 'MISSING_KEY' };
+  if (msg.includes('GROUNDING_QUOTA_429')) {
+    return {
+      status: 429,
+      code: 'GROUNDING_QUOTA_429',
+      message:
+        'Live web search grounding quota has been reached on the current API key. You can switch to conceptual mode (no live web search) right now, or select a billing-enabled key in Settings > Secrets.',
+    };
+  }
   if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
-    return { status: 429, message: 'AI quota limit reached. Please wait briefly and try again.' };
+    return {
+      status: 429,
+      code: 'QUOTA_429',
+      message:
+        'AI quota limit reached. Please wait briefly, or select a billing-enabled key in Settings > Secrets.',
+    };
+  }
+  if (msg.includes('MINDCASE_AUTH_ERROR')) {
+    return { status: 403, code: 'MINDCASE_AUTH_ERROR', message: msg.replace(/^MINDCASE_AUTH_ERROR:\s*/, '') };
+  }
+  if (msg.includes('MINDCASE_CREDITS_ERROR')) {
+    return { status: 402, code: 'MINDCASE_CREDITS_ERROR', message: msg.replace(/^MINDCASE_CREDITS_ERROR:\s*/, '') };
+  }
+  if (msg.includes('MINDCASE_NOT_CONFIGURED') || msg.includes('MINDCASE_INVALID_URL')) {
+    return { status: 503, code: 'MINDCASE_CONFIG_ERROR', message: msg.replace(/^MINDCASE_[A-Z_]+:\s*/, '') };
+  }
+  if (msg.includes('MINDCASE_NOT_FOUND')) {
+    return { status: 404, code: 'MINDCASE_NOT_FOUND', message: msg.replace(/^MINDCASE_NOT_FOUND:\s*/, '') };
+  }
+  if (msg.includes('MINDCASE_INVALID_PARAMS')) {
+    return { status: 422, code: 'MINDCASE_INVALID_PARAMS', message: msg.replace(/^MINDCASE_INVALID_PARAMS:\s*/, '') };
+  }
+  if (msg.includes('MINDCASE_')) {
+    return { status: 502, code: 'MINDCASE_ERROR', message: msg };
+  }
+  if (msg.includes('404') || msg.includes('NOT_FOUND')) {
+    return {
+      status: 404,
+      code: 'MODEL_NOT_FOUND',
+      message: 'The configured AI model or endpoint was not found.',
+    };
   }
   if (msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY_INVALID')) {
-    return { status: 403, message: 'Server AI credentials were rejected. Check your GEMINI_API_KEY configuration.' };
+    return {
+      status: 403,
+      code: 'AUTH_REJECTED',
+      message: 'Server AI credentials were rejected. Check your GEMINI_API_KEY configuration.',
+    };
   }
   return { status: 500, message: msg || 'Unexpected intelligence service error.' };
 }
@@ -113,6 +160,11 @@ app.get('/api/providers', (_req: Request, res: Response) => {
       getMindcaseStatus(),
     ],
   });
+});
+
+app.get('/api/providers/mindcase/probe', async (_req: Request, res: Response) => {
+  const probe = await probeMindcaseAgents();
+  res.json(probe);
 });
 
 // 1. Cross-Domain Research Graph (IXORA Signature Differentiator)
@@ -829,6 +881,7 @@ const fioSchema = z.object({
   activeModule: z.string().max(60).optional(),
   workspaceContext: z.string().max(6000).optional(),
   interests: z.array(z.string().max(80)).max(12).optional(),
+  mode: z.enum(['grounded', 'mindcase', 'conceptual']).optional(),
   conversationHistory: z
     .array(
       z.object({
@@ -852,6 +905,7 @@ app.post('/api/ixora/fio', async (req: Request, res: Response) => {
     activeModule = 'overview',
     workspaceContext = '',
     interests = [],
+    mode = 'grounded',
     conversationHistory = [],
   } = parsed.data;
   const jsonSchema = {
@@ -886,6 +940,87 @@ app.post('/api/ixora/fio', async (req: Request, res: Response) => {
     : '';
 
   try {
+    if (mode === 'conceptual') {
+      const { data } = await runConceptualJson<Record<string, unknown>>({
+        prompt: `User question for FIO (CONCEPTUAL MODE — NO LIVE WEB SEARCH): "${question}"
+Current IXORA module: ${activeModule}.
+User interests: ${interests.join(', ') || 'Cross-domain global intelligence'}.
+Workspace context supplied by user's current IXORA view: """${workspaceContext}"""${priorTurns}
+
+CRITICAL HONESTY RULES:
+- Live web search is NOT active for this reply. Do NOT claim to know today's prices, current market flows, live news, recent rulings, deadlines, or live URLs.
+- Set "verifiedFacts" to an empty array [].
+- In "analysis": explain clearly what conceptual frameworks, market drivers, institutions, and authoritative primary sources (e.g., official central banks, exchanges, regulators, filings) the user should inspect to answer their question accurately right now.
+- "crossDomainConnections": 2-4 connections across IXORA modules (Business, Legal, Opportunity, Social Intelligence).
+- "researchGaps": explicitly note that live/current figures could not be retrieved without live web search, plus 2 specific facts the user should verify.
+- "nextSteps": 2-3 practical verification actions naming real official institutions/sources where relevant (without fabricating URLs).
+- "betterQuestions": 2-3 sharper follow-up research questions.
+- "disclaimer": clearly state this is conceptual AI analysis with no live web search, not verified current data, and not legal or financial advice.`,
+        systemInstruction: 'You are FIO, IXORA’s central research assistant running in explicit conceptual mode without live web search. Never fabricate live data, prices, dates, or citations.',
+        schema: jsonSchema,
+      });
+
+      res.json({
+        ...data,
+        verifiedFacts: [],
+        sources: [],
+        mode: 'conceptual',
+        retrievedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    if (mode === 'mindcase') {
+      const mindcaseResult = await searchMindcase(question, { maxResults: 8 });
+      if (mindcaseResult.rows.length === 0) {
+        res.status(404).json({
+          error:
+            'Mindcase returned zero results for this query. Try broadening your wording or switch to Conceptual (no web) mode.',
+          code: 'MINDCASE_EMPTY',
+        });
+        return;
+      }
+
+      const compactRows = mindcaseResult.rows.map((row, idx) => ({
+        index: idx + 1,
+        title: row.title,
+        source: row.source || '',
+        publicationDate: row.publicationDate || 'Date not specified',
+        url: row.url,
+        snippet: row.snippet || '',
+      }));
+
+      const { data } = await runConceptualJson<Record<string, unknown>>({
+        prompt: `User question for FIO (GROUNDED VIA MINDCASE ${mindcaseResult.agent.toUpperCase()}): "${question}"
+Current IXORA module: ${activeModule}.
+User interests: ${interests.join(', ') || 'Cross-domain global intelligence'}.
+Workspace context supplied by user's current IXORA view: """${workspaceContext}"""${priorTurns}
+
+RETRIEVED EXTERNAL RESULTS FROM MINDCASE (ONLY use facts explicitly present below):
+${JSON.stringify(compactRows, null, 2)}
+
+CRITICAL HONESTY RULES:
+- Put 2-5 concise factual points in "verifiedFacts" ONLY if explicitly stated in the Mindcase results above. Mention the publisher/date where present. Do NOT add facts from memory there.
+- In "analysis": synthesize what these retrieved items suggest in plain English (clearly framed as AI-generated analysis).
+- "crossDomainConnections": 2-4 connections across IXORA modules (Business, Legal, Opportunity, Social Intelligence).
+- "researchGaps": 2-3 details not confirmed by the retrieved Mindcase headlines/snippets (note that snippets may not contain full articles).
+- "nextSteps": 2-3 practical verification actions referencing the retrieved publishers/sources.
+- "betterQuestions": 2-3 sharper follow-up questions.
+- "disclaimer": clearly distinguish Mindcase-retrieved headlines/snippets, AI-generated analysis, and professional advice (not legal or financial advice).`,
+        systemInstruction:
+          'You are FIO, IXORA’s central research assistant synthesizing verified Mindcase external search results. Never fabricate facts, figures, dates, or URLs not present in the retrieved rows.',
+        schema: jsonSchema,
+      });
+
+      res.json({
+        ...data,
+        sources: mindcaseResult.sources,
+        mode: 'mindcase',
+        retrievedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
     const { data, sources } = await runGroundedJson<Record<string, unknown>>({
       prompt: `User question for FIO: "${question}"
 Current IXORA module: ${activeModule}.
@@ -906,11 +1041,16 @@ Never fabricate sources or pretend to have retrieved documents not present in se
       systemInstruction: 'You are FIO, IXORA’s central research assistant. Never act like a generic chatbot. Always separate verified retrieved facts from AI analysis, identify gaps honestly, and connect insights across domains.',
       schema: jsonSchema,
     });
-    res.json({ ...data, sources, retrievedAt: new Date().toISOString() });
+    res.json({ ...data, sources, mode: 'grounded', retrievedAt: new Date().toISOString() });
   } catch (err) {
     const e = formatError(err);
-    res.status(e.status).json({ error: e.message });
+    res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
   }
+});
+
+// Ensure unmatched API routes always return JSON instead of HTML 404s
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'Requested API route was not found on this server.' });
 });
 
 // Serve Vite in dev, static dist in production

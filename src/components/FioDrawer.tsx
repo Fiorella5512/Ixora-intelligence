@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, BookmarkSimple, CircleNotch, PaperPlaneRight, X } from '@phosphor-icons/react';
 import type { FioStructuredReply, ModuleKey } from '../types';
-import { readApiJson } from '../utils/api';
+import { ApiError, readApiJson } from '../utils/api';
 import { SourceList } from './SourceList';
 
 interface FioPanelProps {
@@ -37,16 +37,25 @@ export function FioAssistantPanel({
   onClose,
 }: FioPanelProps) {
   const [question, setQuestion] = useState(initialPrompt);
+  const [mode, setMode] = useState<'grounded' | 'mindcase' | 'conceptual'>('mindcase');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [groundingQuotaHit, setGroundingQuotaHit] = useState(false);
+  const [lastFailedQuestion, setLastFailedQuestion] = useState('');
 
-  async function askFio(overrideQuestion?: string) {
+  async function askFio(
+    overrideQuestion?: string,
+    overrideMode?: 'grounded' | 'mindcase' | 'conceptual'
+  ) {
     const q = (overrideQuestion ?? question).trim();
+    const activeMode = overrideMode ?? mode;
     if (q.length < 2) {
       setError('Write a research question first.');
       return;
     }
     setError('');
+    setGroundingQuotaHit(false);
+    setLastFailedQuestion('');
     setLoading(true);
     try {
       const conversationHistory = history
@@ -65,6 +74,7 @@ export function FioAssistantPanel({
           activeModule,
           workspaceContext: contextText,
           interests,
+          mode: activeMode,
           conversationHistory,
         }),
       });
@@ -75,6 +85,10 @@ export function FioAssistantPanel({
       onAddReply(json);
       setQuestion('');
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'GROUNDING_QUOTA_429') {
+        setGroundingQuotaHit(true);
+        setLastFailedQuestion(q);
+      }
       setError(err instanceof Error ? err.message : 'Request failed.');
     } finally {
       setLoading(false);
@@ -126,12 +140,43 @@ export function FioAssistantPanel({
           }}
           className="bg-white p-5 border border-[#E5E7EB] space-y-3"
         >
-          <label
-            htmlFor={isDrawer ? 'fio-drawer-input' : 'fio-main-input'}
-            className="block text-sm font-medium text-[#0D1B2A]"
-          >
-            Research question
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor={isDrawer ? 'fio-drawer-input' : 'fio-main-input'}
+              className="block text-sm font-medium text-[#0D1B2A]"
+            >
+              Research question
+            </label>
+            <div className="flex flex-wrap gap-1 p-0.5 bg-[#F0F2F5]" role="group" aria-label="Research mode">
+              <button
+                type="button"
+                onClick={() => setMode('mindcase')}
+                className={`px-2.5 py-1 text-xs font-medium transition-colors min-h-[32px] whitespace-nowrap ${
+                  mode === 'mindcase' ? 'bg-[#0D1B2A] text-[#FAF8F3]' : 'text-[#475569] hover:text-[#0D1B2A]'
+                }`}
+              >
+                Mindcase web
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('grounded')}
+                className={`px-2.5 py-1 text-xs font-medium transition-colors min-h-[32px] whitespace-nowrap ${
+                  mode === 'grounded' ? 'bg-[#0D1B2A] text-[#FAF8F3]' : 'text-[#475569] hover:text-[#0D1B2A]'
+                }`}
+              >
+                Google search
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('conceptual')}
+                className={`px-2.5 py-1 text-xs font-medium transition-colors min-h-[32px] whitespace-nowrap ${
+                  mode === 'conceptual' ? 'bg-[#0D1B2A] text-[#FAF8F3]' : 'text-[#475569] hover:text-[#0D1B2A]'
+                }`}
+              >
+                Conceptual
+              </button>
+            </div>
+          </div>
           <textarea
             id={isDrawer ? 'fio-drawer-input' : 'fio-main-input'}
             rows={3}
@@ -146,10 +191,43 @@ export function FioAssistantPanel({
             </p>
           )}
           {error && (
-            <p role="alert" className="text-sm text-[#9B1C2C]">
-              {error}
-            </p>
+            <div role="alert" className="space-y-2.5">
+              <p className="text-sm text-[#9B1C2C]">{error}</p>
+              {groundingQuotaHit && lastFailedQuestion && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      setMode('mindcase');
+                      askFio(lastFailedQuestion, 'mindcase');
+                    }}
+                    className="px-3.5 py-2 min-h-[40px] bg-[#0D1B2A] text-[#FAF8F3] text-xs font-medium hover:bg-[#162B42] transition-colors"
+                  >
+                    Search with Mindcase instead
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      setMode('conceptual');
+                      askFio(lastFailedQuestion, 'conceptual');
+                    }}
+                    className="px-3.5 py-2 min-h-[40px] bg-[#F3EDE0] text-[#0D1B2A] text-xs font-medium hover:bg-[#E7DEC8] transition-colors"
+                  >
+                    Answer conceptually instead
+                  </button>
+                </div>
+              )}
+            </div>
           )}
+          <p className="text-xs text-[#475569]">
+            {mode === 'mindcase'
+              ? 'Mindcase web fetches external news/search rows via Mindcase and synthesizes them with Gemini (no Google Search grounding quota needed).'
+              : mode === 'conceptual'
+                ? 'Conceptual mode responds quickly with frameworks and primary sources to verify, without live web search.'
+                : 'Google search uses Gemini Google Search grounding and requires search grounding quota on the configured key.'}
+          </p>
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <span className="text-xs text-[#475569]">
               Never fabricates citations or legal/financial advice.
@@ -227,7 +305,11 @@ export function FioAssistantPanel({
                     {reply.question}
                   </h3>
                   <p className="text-xs text-[#475569] mt-1 tabular-nums">
-                    Retrieved {reply.retrievedAt.slice(0, 10)} · {reply.sources.length} web source{reply.sources.length === 1 ? '' : 's'}
+                    {reply.mode === 'conceptual'
+                      ? `Conceptual mode (no live web search) · ${reply.retrievedAt.slice(0, 10)}`
+                      : reply.mode === 'mindcase'
+                        ? `Mindcase live search · ${reply.retrievedAt.slice(0, 10)} · ${reply.sources.length} source${reply.sources.length === 1 ? '' : 's'}`
+                        : `Retrieved ${reply.retrievedAt.slice(0, 10)} · ${reply.sources.length} web source${reply.sources.length === 1 ? '' : 's'}`}
                   </p>
                 </div>
                 <button
@@ -262,7 +344,9 @@ export function FioAssistantPanel({
                     </ul>
                   ) : (
                     <p className="text-sm text-[#475569]">
-                      No external facts were confirmed for this prompt; treat the analysis below as conceptual framing only.
+                      {reply.mode === 'conceptual'
+                        ? 'Conceptual mode was used without live web search. Verify current figures, news, and primary sources independently.'
+                        : 'No external facts were confirmed for this prompt; treat the analysis below as conceptual framing only.'}
                     </p>
                   )}
                 </div>

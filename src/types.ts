@@ -211,6 +211,7 @@ export interface FioStructuredReply {
   sources: GroundedSource[];
   retrievedAt: string;
   disclaimer: string;
+  mode?: 'grounded' | 'mindcase' | 'conceptual';
 }
 
 export interface SavedInsight {
