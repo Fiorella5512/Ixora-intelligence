@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, BookmarkSimple, CircleNotch, PaperPlaneRight, X } from '@phosphor-icons/react';
 import type { FioStructuredReply, ModuleKey } from '../types';
+import { readApiJson } from '../utils/api';
 import { SourceList } from './SourceList';
 
 interface FioPanelProps {
@@ -67,11 +68,11 @@ export function FioAssistantPanel({
           conversationHistory,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || 'Could not reach FIO right now.');
-      }
-      onAddReply(json as FioStructuredReply);
+      const json = await readApiJson<FioStructuredReply>(
+        res,
+        'Could not reach FIO right now.'
+      );
+      onAddReply(json);
       setQuestion('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed.');

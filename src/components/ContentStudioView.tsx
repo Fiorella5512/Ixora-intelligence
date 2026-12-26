@@ -3,6 +3,7 @@ import { toPng } from 'html-to-image';
 import { BookmarkSimple, CircleNotch, Copy, DownloadSimple, Plus, Trash } from '@phosphor-icons/react';
 import type { CarouselSlide, ContentDraft, UserPreferences } from '../types';
 import { INITIAL_CAROUSEL_SLIDES } from '../data/referenceData';
+import { readApiJson } from '../utils/api';
 import { formatRatio } from '../utils/contrast';
 
 const SLIDE_PALETTES = [
@@ -75,8 +76,13 @@ export function ContentStudioView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rawIdea, format, platform, voiceSample, goal }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Drafting failed.');
+      const json = await readApiJson<{
+        title: string;
+        draft: string;
+        voiceNotes: string;
+        structuralChoices: string[];
+        factCheckReminders: string[];
+      }>(res, 'Drafting failed.');
       setDraftResult(json);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed.');
@@ -104,8 +110,15 @@ export function ContentStudioView({
           goal,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not generate storyboard.');
+      const json = await readApiJson<{
+        title?: string;
+        slides?: Array<{
+          kind: CarouselSlide['kind'];
+          bigValue?: string;
+          headline: string;
+          body: string;
+        }>;
+      }>(res, 'Could not generate storyboard.');
       const handle = slides[0]?.handle || '@yourhandle';
       const generated: CarouselSlide[] = (json.slides || []).map(
         (s: { kind: CarouselSlide['kind']; bigValue?: string; headline: string; body: string }, idx: number) => {
@@ -188,10 +201,15 @@ export function ContentStudioView({
 
   function copyDraft() {
     if (!draftResult) return;
-    navigator.clipboard.writeText(draftResult.draft).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    });
+    navigator.clipboard
+      .writeText(draftResult.draft)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+      })
+      .catch(() => {
+        setError('Could not copy automatically. Select the draft text and copy manually.');
+      });
   }
 
   function openSavedDraft(d: ContentDraft) {

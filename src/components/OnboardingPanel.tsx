@@ -136,6 +136,12 @@ export function OnboardingPanel({
                 type="text"
                 value={jurInput}
                 onChange={(e) => setJurInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addJurisdiction();
+                  }
+                }}
                 placeholder="Add country or region"
                 className="flex-1 min-h-[44px] px-3 bg-[#FAF8F3] border border-[#D5D9DF] text-sm"
               />

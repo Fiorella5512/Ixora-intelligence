@@ -8,6 +8,7 @@ import type {
   UserPreferences,
 } from '../types';
 import { MODULE_LABELS } from '../data/referenceData';
+import { readApiJson } from '../utils/api';
 import { CrossDomainGraph } from './CrossDomainGraph';
 
 export function OverviewView({
@@ -54,9 +55,11 @@ export function OverviewView({
           jurisdictions: preferences.jurisdictions,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Research request failed.');
-      onBriefUpdate(json as CrossDomainBrief);
+      const json = await readApiJson<CrossDomainBrief>(
+        res,
+        'Research request failed.'
+      );
+      onBriefUpdate(json);
       setQuery('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to retrieve intelligence.');
@@ -346,8 +349,19 @@ export function OverviewView({
           ) : (
             <ul className="divide-y divide-[#E5E7EB]">
               {recentTopics.slice(0, 4).map((t) => (
-                <li key={t} className="py-2.5 text-sm text-[#0D1B2A]">
-                  {t}
+                <li key={t}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAskFio(
+                        `Recently researched topic: ${t}`,
+                        `Summarise the key connections, verified public developments, and unanswered questions around "${t}".`
+                      )
+                    }
+                    className="w-full text-left py-2.5 text-sm text-[#0D1B2A] hover:text-[#7D5E21] transition-colors min-h-[44px]"
+                  >
+                    {t}
+                  </button>
                 </li>
               ))}
             </ul>

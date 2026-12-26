@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   addDoc,
@@ -97,6 +97,23 @@ const LOCAL_DRAFTS_KEY = 'ixora_drafts_v1';
 const LOCAL_RECENT_TOPICS_KEY = 'ixora_recent_topics_v1';
 const LOCAL_ACTIVE_BRIEF_KEY = 'ixora_active_brief_v1';
 const LOCAL_FIO_HISTORY_KEY = 'ixora_fio_history_v1';
+const LOCAL_DISMISSED_NOTIFS_KEY = 'ixora_dismissed_notifs_v1';
+
+const VALID_SECTIONS = new Set<NavSection>(NAV_ITEMS.map((n) => n.id));
+
+function parseSectionFromHash(): NavSection {
+  if (typeof window === 'undefined') return 'overview';
+  const raw = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
+  return VALID_SECTIONS.has(raw as NavSection) ? (raw as NavSection) : 'overview';
+}
+
+function removeLocal(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Ignore storage failures
+  }
+}
 
 function readLocal<T>(key: string, fallback: T): T {
   try {
@@ -133,16 +150,19 @@ function sectionToModule(section: NavSection): ModuleKey {
 }
 
 function IxoraApp() {
-  const [section, setSection] = useState<NavSection>('overview');
+  const [section, setSection] = useState<NavSection>(() => parseSectionFromHash());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [fioDrawerOpen, setFioDrawerOpen] = useState(false);
   const [fioContext, setFioContext] = useState('');
   const [fioPrompt, setFioPrompt] = useState('');
+  const [fioOpenNonce, setFioOpenNonce] = useState(0);
   const [fioHistory, setFioHistory] = useState<FioStructuredReply[]>(() =>
     readLocal<FioStructuredReply[]>(LOCAL_FIO_HISTORY_KEY, [])
   );
   const [studioSeedIdea, setStudioSeedIdea] = useState('');
   const [toast, setToast] = useState('');
+  const toastTimerRef = useRef<number | null>(null);
+  const prevUidRef = useRef<string | null>(null);
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -175,11 +195,57 @@ function IxoraApp() {
   const [contentDrafts, setContentDrafts] = useState<ContentDraft[]>(() =>
     readLocal<ContentDraft[]>(LOCAL_DRAFTS_KEY, [])
   );
+  const [dismissedNotificationIds, setDismissedNotificationIds] = useState<string[]>(() =>
+    readLocal<string[]>(LOCAL_DISMISSED_NOTIFS_KEY, [])
+  );
 
   function showToast(msg: string) {
     setToast(msg);
-    setTimeout(() => setToast(''), 2800);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast('');
+      toastTimerRef.current = null;
+    }, 3200);
   }
+
+  function resetWorkspaceForSignOut() {
+    setPreferences(DEFAULT_PREFERENCES);
+    setSavedInsights([]);
+    setTrackedOpportunities([]);
+    setContentDrafts([]);
+    setFioHistory([]);
+    setRecentTopics([]);
+    setActiveBrief(SAMPLE_CONCEPT_BRIEF);
+    setDismissedNotificationIds([]);
+    removeLocal(LOCAL_PREFS_KEY);
+    removeLocal(LOCAL_SAVED_KEY);
+    removeLocal(LOCAL_OPPS_KEY);
+    removeLocal(LOCAL_DRAFTS_KEY);
+    removeLocal(LOCAL_RECENT_TOPICS_KEY);
+    removeLocal(LOCAL_ACTIVE_BRIEF_KEY);
+    removeLocal(LOCAL_FIO_HISTORY_KEY);
+    removeLocal(LOCAL_DISMISSED_NOTIFS_KEY);
+  }
+
+  // Cleanup pending toast timer on unmount
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Sync URL hash with active section for Browser Back/Forward and reloads
+  useEffect(() => {
+    function onHashChange() {
+      setSection(parseSectionFromHash());
+    }
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   // Close drawers on Escape key
   useEffect(() => {
@@ -194,9 +260,14 @@ function IxoraApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [fioDrawerOpen, mobileMenuOpen]);
 
-  // Subscribe to auth state
+  // Subscribe to auth state and clear previous user's data on sign-out
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
+      const previousUid = prevUidRef.current;
+      prevUidRef.current = u?.uid ?? null;
+      if (previousUid && !u) {
+        resetWorkspaceForSignOut();
+      }
       setUser(u);
       setAuthReady(true);
     });
@@ -421,6 +492,10 @@ function IxoraApp() {
   useEffect(() => {
     writeLocal(LOCAL_FIO_HISTORY_KEY, fioHistory.slice(0, 12));
   }, [fioHistory]);
+
+  useEffect(() => {
+    writeLocal(LOCAL_DISMISSED_NOTIFS_KEY, dismissedNotificationIds.slice(0, 100));
+  }, [dismissedNotificationIds]);
 
   async function savePreferences(next: UserPreferences) {
     setPreferences(next);
@@ -682,13 +757,28 @@ function IxoraApp() {
   function openFioWithContext(context: string, prompt: string) {
     setFioContext(context);
     setFioPrompt(prompt);
+    setFioOpenNonce((n) => n + 1);
     setFioDrawerOpen(true);
   }
 
   function navigateTo(next: NavSection) {
     setSection(next);
     setMobileMenuOpen(false);
+    const targetHash = `#/${next}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function handleGoogleSignIn() {
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+      showToast('Could not complete Google sign-in. Please try again.');
+    }
   }
 
   // Honest notifications derived strictly from real workspace state
@@ -738,6 +828,48 @@ function IxoraApp() {
     }
     return items;
   }, [user, preferences.bioSummary, trackedOpportunities, savedInsights.length]);
+
+  const filteredNotifications = useMemo(
+    () =>
+      notifications.filter((n) => {
+        if (n.id.startsWith('dl-')) return notificationPrefs.opportunityDeadlines;
+        if (n.id === 'bio-prompt' || n.id === 'sync-prompt') return notificationPrefs.researchBriefings;
+        if (n.id === 'saved-summary') return notificationPrefs.regulatoryUpdates;
+        return true;
+      }),
+    [notifications, notificationPrefs]
+  );
+
+  const visibleNotifications = useMemo(
+    () => filteredNotifications.filter((n) => !dismissedNotificationIds.includes(n.id)),
+    [filteredNotifications, dismissedNotificationIds]
+  );
+
+  const dismissedCount = filteredNotifications.length - visibleNotifications.length;
+
+  const fioWorkspaceContext = useMemo(() => {
+    const parts: string[] = [
+      `Interests: ${preferences.interests.join(', ') || 'General'}.`,
+      `Jurisdictions: ${preferences.jurisdictions.join(', ') || 'Global'}.`,
+      `Tracked opportunities: ${trackedOpportunities.length}.`,
+      `Saved insights: ${savedInsights.length}.`,
+    ];
+    if (savedInsights.length > 0) {
+      const topSaved = savedInsights
+        .slice(0, 5)
+        .map((s) => `- [${s.module}] ${s.title}: ${s.summary.slice(0, 220)}`)
+        .join('\n');
+      parts.push(`Recent saved insights:\n${topSaved}`);
+    }
+    if (trackedOpportunities.length > 0) {
+      const topOpps = trackedOpportunities
+        .slice(0, 5)
+        .map((o) => `- ${o.title} at ${o.organisation} (${o.stage}, due ${o.deadline})`)
+        .join('\n');
+      parts.push(`Recent tracked opportunities:\n${topOpps}`);
+    }
+    return parts.join('\n').slice(0, 5800);
+  }, [preferences.interests, preferences.jurisdictions, savedInsights, trackedOpportunities]);
 
   const currentNavLabel =
     NAV_ITEMS.find((n) => n.id === section)?.label ?? 'Overview';
@@ -852,7 +984,7 @@ function IxoraApp() {
           ) : (
             <button
               type="button"
-              onClick={() => signInWithGoogle()}
+              onClick={handleGoogleSignIn}
               className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] bg-[#FAF8F3] text-[#0D1B2A] text-xs font-medium hover:bg-[#F3EDE0] transition-colors whitespace-nowrap"
             >
               <SignIn className="w-3.5 h-3.5 text-[#7D5E21]" weight="regular" aria-hidden="true" />
@@ -870,7 +1002,12 @@ function IxoraApp() {
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative w-72 max-w-[82vw] bg-[#0D1B2A] text-[#FAF8F3] h-full flex flex-col border-r border-[#1E3A58]">
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile navigation menu"
+            className="relative w-72 max-w-[82vw] bg-[#0D1B2A] text-[#FAF8F3] h-full flex flex-col border-r border-[#1E3A58]"
+          >
             <div className="flex items-center justify-between px-5 py-4">
               <IxoraBrand tone="light" />
               <button
@@ -974,7 +1111,7 @@ function IxoraApp() {
                   type="button"
                   onClick={() => {
                     setMobileMenuOpen(false);
-                    signInWithGoogle();
+                    handleGoogleSignIn();
                   }}
                   className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] bg-[#FAF8F3] text-[#0D1B2A] text-xs font-medium hover:bg-[#F3EDE0] transition-colors whitespace-nowrap"
                 >
@@ -1023,10 +1160,14 @@ function IxoraApp() {
             <OnboardingPanel
               preferences={preferences}
               onComplete={async (next) => {
-                await savePreferences(next);
-                localStorage.setItem('ixora_onboarded_v1', 'true');
-                setShowOnboarding(false);
-                showToast('Workspace personalised.');
+                try {
+                  await savePreferences(next);
+                  writeLocal('ixora_onboarded_v1', true);
+                  setShowOnboarding(false);
+                  showToast('Workspace personalised.');
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Could not save preferences.');
+                }
               }}
               onDismiss={() => {
                 localStorage.setItem('ixora_onboarded_v1', 'true');
@@ -1105,7 +1246,7 @@ function IxoraApp() {
             <FioAssistantPanel
               activeModule={sectionToModule(section)}
               interests={preferences.interests}
-              contextText={`Interests: ${preferences.interests.join(', ')}. Jurisdictions: ${preferences.jurisdictions.join(', ')}. Tracked opportunities: ${trackedOpportunities.length}. Saved insights: ${savedInsights.length}.`}
+              contextText={fioWorkspaceContext}
               onSaveInsight={handleSaveInsight}
               history={fioHistory}
               onAddReply={(r) => setFioHistory((prev) => [r, ...prev].slice(0, 12))}
@@ -1135,12 +1276,14 @@ function IxoraApp() {
 
           {section === 'notifications' && (
             <NotificationsView
-              notifications={notifications.filter((n) => {
-                if (n.id.startsWith('dl-')) return notificationPrefs.opportunityDeadlines;
-                if (n.id === 'bio-prompt' || n.id === 'sync-prompt') return notificationPrefs.researchBriefings;
-                if (n.id === 'saved-summary') return notificationPrefs.regulatoryUpdates;
-                return true;
-              })}
+              notifications={visibleNotifications}
+              dismissedCount={dismissedCount}
+              onDismiss={(id) =>
+                setDismissedNotificationIds((prev) =>
+                  prev.includes(id) ? prev : [...prev, id]
+                )
+              }
+              onRestoreAll={() => setDismissedNotificationIds([])}
               onNavigate={navigateTo}
             />
           )}
@@ -1152,19 +1295,21 @@ function IxoraApp() {
               notificationPrefs={notificationPrefs}
               onSaveNotificationPrefs={(next) => {
                 setNotificationPrefs(next);
-                localStorage.setItem('ixora_notif_prefs_v1', JSON.stringify(next));
+                writeLocal('ixora_notif_prefs_v1', next);
               }}
               onOpenOnboarding={() => {
                 setShowOnboarding(true);
                 navigateTo('overview');
               }}
               onSavePreferences={savePreferences}
-              onSignIn={async () => {
-                await signInWithGoogle();
-              }}
+              onSignIn={handleGoogleSignIn}
               onSignOut={async () => {
-                await signOutUser();
-                showToast('Signed out.');
+                try {
+                  await signOutUser();
+                  showToast('Signed out.');
+                } catch {
+                  showToast('Could not sign out. Please try again.');
+                }
               }}
             />
           )}
@@ -1188,9 +1333,14 @@ function IxoraApp() {
             onClick={() => setFioDrawerOpen(false)}
             aria-hidden="true"
           />
-          <div className="relative w-full max-w-xl bg-[#FAF8F3] h-full border-l border-[#D5D9DF] flex flex-col">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="FIO Research Assistant"
+            className="relative w-full max-w-xl bg-[#FAF8F3] h-full border-l border-[#D5D9DF] flex flex-col"
+          >
             <FioAssistantPanel
-              key={`${fioPrompt}-${fioContext.length}`}
+              key={`${fioOpenNonce}-${fioPrompt}-${fioContext.length}`}
               activeModule={sectionToModule(section)}
               initialPrompt={fioPrompt}
               contextText={fioContext}

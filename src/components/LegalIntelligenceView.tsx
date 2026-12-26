@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowUpRight, BookmarkSimple, ChatText, CircleNotch } from '@phosphor-icons/react';
 import type { LegalResearchResult, ModuleKey, UserPreferences } from '../types';
 import { LEGAL_FOCUS_AREAS } from '../data/referenceData';
+import { readApiJson } from '../utils/api';
 import { SourceList } from './SourceList';
 
 export function LegalIntelligenceView({
@@ -25,10 +26,17 @@ export function LegalIntelligenceView({
   const [jurisdiction, setJurisdiction] = useState(
     preferences.jurisdictions[0] || 'United Kingdom'
   );
+  const [jurisdictionEdited, setJurisdictionEdited] = useState(false);
   const [focusArea, setFocusArea] = useState(LEGAL_FOCUS_AREAS[0]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<LegalResearchResult | null>(null);
+
+  useEffect(() => {
+    if (!jurisdictionEdited && preferences.jurisdictions[0]) {
+      setJurisdiction(preferences.jurisdictions[0]);
+    }
+  }, [jurisdictionEdited, preferences.jurisdictions]);
 
   async function runLegalResearch(e: React.FormEvent) {
     e.preventDefault();
@@ -48,9 +56,11 @@ export function LegalIntelligenceView({
           focusArea,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Legal research request failed.');
-      setResult(json as LegalResearchResult);
+      const json = await readApiJson<LegalResearchResult>(
+        res,
+        'Legal research request failed.'
+      );
+      setResult(json);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed.');
     } finally {
@@ -110,7 +120,10 @@ export function LegalIntelligenceView({
               id="legal-jur"
               type="text"
               value={jurisdiction}
-              onChange={(e) => setJurisdiction(e.target.value)}
+              onChange={(e) => {
+                setJurisdictionEdited(true);
+                setJurisdiction(e.target.value);
+              }}
               placeholder="e.g., European Union, United Kingdom, Nigeria"
               className="w-full min-h-[44px] px-3.5 bg-[#FAF8F3] border border-[#D5D9DF] text-sm"
             />

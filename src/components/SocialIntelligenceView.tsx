@@ -7,6 +7,7 @@ import type {
   UserPreferences,
   VocabularyResult,
 } from '../types';
+import { readApiJson } from '../utils/api';
 import { SourceList } from './SourceList';
 
 type SocialTab = 'trends' | 'vocabulary' | 'profile';
@@ -79,8 +80,14 @@ export function SocialIntelligenceView({
           interests: preferences.interests,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not retrieve trends.');
+      const json = await readApiJson<{
+        briefingSummary: string;
+        trends: SocialTrendItem[];
+        visibilityRecommendations: string[];
+        note: string;
+        sources: Array<{ url: string; title: string }>;
+        retrievedAt: string;
+      }>(res, 'Could not retrieve trends.');
       setTrendResult(json);
     } catch (err) {
       setTrendError(err instanceof Error ? err.message : 'Request failed.');
@@ -106,9 +113,11 @@ export function SocialIntelligenceView({
           audience: vocabAudience.trim(),
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not build vocabulary brief.');
-      setVocabResult(json as VocabularyResult);
+      const json = await readApiJson<VocabularyResult>(
+        res,
+        'Could not build vocabulary brief.'
+      );
+      setVocabResult(json);
     } catch (err) {
       setVocabError(err instanceof Error ? err.message : 'Request failed.');
     } finally {
@@ -130,9 +139,11 @@ export function SocialIntelligenceView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ headline, about, experience, goal }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not review profile.');
-      setProfileResult(json as ProfileReviewResult);
+      const json = await readApiJson<ProfileReviewResult>(
+        res,
+        'Could not review profile.'
+      );
+      setProfileResult(json);
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Request failed.');
     } finally {

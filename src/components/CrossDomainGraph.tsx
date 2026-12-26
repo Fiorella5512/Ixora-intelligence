@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, BookmarkSimple, ChatText } from '@phosphor-icons/react';
 import type { CrossDomainBrief, GraphNode } from '../types';
 import { SourceList } from './SourceList';
@@ -25,6 +25,11 @@ export function CrossDomainGraph({
   onSaveBrief: (brief: CrossDomainBrief) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string>(brief.nodes[0]?.id ?? '');
+
+  useEffect(() => {
+    setSelectedId(brief.nodes[0]?.id ?? '');
+  }, [brief]);
+
   const selectedNode =
     brief.nodes.find((n) => n.id === selectedId) ?? brief.nodes[0] ?? null;
 
@@ -170,7 +175,7 @@ export function CrossDomainGraph({
               {brief.nodes.map((node) => {
                 const pos = layout.get(node.id);
                 if (!pos) return null;
-                const style = DOMAIN_STYLE[node.domain];
+                const style = DOMAIN_STYLE[node.domain] ?? DOMAIN_STYLE.topic;
                 const isSelected = selectedNode?.id === node.id;
                 const boxW = Math.max(122, Math.min(176, node.label.length * 7.5 + 28));
                 const boxH = 44;
@@ -247,7 +252,7 @@ export function CrossDomainGraph({
             <div className="space-y-5">
               <div>
                 <p className="text-xs font-medium text-[#7D5E21] mb-1">
-                  {DOMAIN_STYLE[selectedNode.domain].label}
+                  {(DOMAIN_STYLE[selectedNode.domain] ?? DOMAIN_STYLE.topic).label}
                 </p>
                 <h4 className="font-display text-xl font-medium text-[#0D1B2A]">
                   {selectedNode.label}

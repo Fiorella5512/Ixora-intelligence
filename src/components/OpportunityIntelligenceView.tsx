@@ -10,6 +10,7 @@ import type {
   WorkMode,
 } from '../types';
 import { OPPORTUNITY_CATEGORIES } from '../data/referenceData';
+import { readApiJson } from '../utils/api';
 import { SourceList } from './SourceList';
 
 type OppTab = 'discover' | 'fit' | 'kit' | 'tracker';
@@ -99,8 +100,11 @@ export function OpportunityIntelligenceView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: query.trim(), category, location, workMode }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Discovery request failed.');
+      const json = await readApiJson<{
+        opportunities?: OpportunityRecord[];
+        searchNotes?: string;
+        sources?: Array<{ url: string; title: string }>;
+      }>(res, 'Discovery request failed.');
       setDiscovered(json.opportunities || []);
       setSearchNotes(json.searchNotes || '');
       setSources(json.sources || []);
@@ -137,9 +141,11 @@ export function OpportunityIntelligenceView({
           userBackground,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Fit analysis failed.');
-      setFitResult(json as OpportunityFitResult);
+      const json = await readApiJson<OpportunityFitResult>(
+        res,
+        'Fit analysis failed.'
+      );
+      setFitResult(json);
     } catch (err) {
       setFitError(err instanceof Error ? err.message : 'Request failed.');
     } finally {
@@ -167,9 +173,11 @@ export function OpportunityIntelligenceView({
           voiceSample: preferences.voiceSample,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Application kit drafting failed.');
-      setKitResult(json as ApplicationKitResult);
+      const json = await readApiJson<ApplicationKitResult>(
+        res,
+        'Application kit drafting failed.'
+      );
+      setKitResult(json);
     } catch (err) {
       setKitError(err instanceof Error ? err.message : 'Request failed.');
     } finally {

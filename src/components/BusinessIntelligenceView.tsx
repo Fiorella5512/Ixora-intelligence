@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BookmarkSimple, ChatText, CircleNotch } from '@phosphor-icons/react';
 import type { BusinessResearchResult, ModuleKey } from '../types';
 import { EQUITY_LESSONS } from '../data/referenceData';
+import { readApiJson } from '../utils/api';
 import { SourceList } from './SourceList';
 
 export function BusinessIntelligenceView({
@@ -43,9 +44,11 @@ export function BusinessIntelligenceView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: query.trim(), mode }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Business research failed.');
-      setResult(json as BusinessResearchResult);
+      const json = await readApiJson<BusinessResearchResult>(
+        res,
+        'Business research failed.'
+      );
+      setResult(json);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed.');
     } finally {

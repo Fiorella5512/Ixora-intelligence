@@ -57,7 +57,7 @@ export function SavedInsightsView({
       {view === 'insights' && (
         <>
           <div className="flex flex-wrap gap-1.5 p-1 bg-[#F0F2F5] w-fit">
-            {(['all', 'research', 'social', 'business', 'legal', 'fio'] as const).map((key) => (
+            {(['all', 'research', 'social', 'opportunity', 'business', 'legal', 'content', 'fio'] as const).map((key) => (
               <button
                 key={key}
                 type="button"
